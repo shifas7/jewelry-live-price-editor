@@ -9,6 +9,7 @@ const smsStatusLabels = {
 };
 
 const smsEmptyFilters = { from: '', to: '', kind: '', status: '', search: '' };
+const smsTestTemplates = { order_confirmation: 'Order confirmation', tracking: 'Shipment tracking' };
 const smsDate = new Intl.DateTimeFormat('en-IN', {
   timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric',
 });
@@ -62,7 +63,7 @@ function SmsMessageDetails({ message, onClose }) {
       <header className="sms-drawer-header">
         <div>
           <h3 id="sms-detail-title">Message details</h3>
-          <p>{message.orderName || message.orderId || 'Order unavailable'}</p>
+          <p>{message.manualTest ? 'Test SMS' : message.orderName || message.orderId || 'Order unavailable'}</p>
         </div>
         <button type="button" className="sms-button sms-close" aria-label="Close message details" autoFocus onClick={() => dialog.current.close()}>×</button>
       </header>
@@ -94,6 +95,108 @@ function SmsMessageDetails({ message, onClose }) {
   </dialog>;
 }
 
+function SmsTestDialog({ onClose, onQueued }) {
+  const dialog = React.useRef(null);
+  const requestId = React.useRef(null);
+  const submitting = React.useRef(false);
+  const [options, setOptions] = React.useState(null);
+  const [kind, setKind] = React.useState('');
+  const [error, setError] = React.useState('');
+  const [sending, setSending] = React.useState(false);
+
+  React.useEffect(() => {
+    const element = dialog.current;
+    const request = new AbortController();
+    element.showModal();
+    async function load() {
+      try {
+        const token = await window.shopify.idToken();
+        const response = await fetch('/messaging/api/test-sms', {
+          headers: { Authorization: `Bearer ${token}` }, signal: request.signal,
+        });
+        if (!response.ok) throw new Error('Could not load test SMS settings.');
+        const result = await response.json();
+        if (!request.signal.aborted) {
+          setOptions(result);
+          setKind(result.templates[0] || '');
+        }
+      } catch {
+        if (!request.signal.aborted) setError('Could not load test SMS settings. Reopen the app and try again.');
+      }
+    }
+    load();
+    return () => {
+      request.abort();
+      if (element.open) element.close();
+    };
+  }, []);
+
+  async function send(event) {
+    event.preventDefault();
+    if (submitting.current || !options?.templates.includes(kind)) return;
+    submitting.current = true;
+    setSending(true);
+    setError('');
+    try {
+      requestId.current ||= crypto.randomUUID();
+      const token = await window.shopify.idToken();
+      const response = await fetch('/messaging/api/test-sms', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind, requestId: requestId.current }),
+      });
+      if (response.status === 429) {
+        requestId.current = null;
+        setError('A test SMS was already queued this minute. Wait a minute before trying again.');
+      } else if (response.status === 409) {
+        setError('Test SMS is currently unavailable. Check the test recipient and live messaging settings.');
+      } else if (response.ok) {
+        const result = await response.json();
+        onQueued(result.status);
+        dialog.current?.close();
+      } else {
+        setError('Could not confirm the request. Check the message log or retry from this dialog.');
+      }
+    } catch {
+      setError('Could not confirm the request. Check the message log or retry from this dialog.');
+    } finally {
+      submitting.current = false;
+      setSending(false);
+    }
+  }
+
+  return <dialog ref={dialog} className="sms-drawer" aria-labelledby="sms-test-title" onClose={onClose}
+    onCancel={event => { if (submitting.current) event.preventDefault(); }}>
+    <div className="sms-drawer-inner">
+      <header className="sms-drawer-header">
+        <div><h3 id="sms-test-title">Send Test SMS</h3><p>Use a sample order to check Telinfy sending.</p></div>
+        <button type="button" className="sms-button sms-close" aria-label="Close test SMS" autoFocus
+          disabled={sending} onClick={() => dialog.current.close()}>×</button>
+      </header>
+      <div className="sms-drawer-body">
+        {!options && !error && <p role="status" className="sms-muted">Loading test SMS settings…</p>}
+        {options && !options.templates.length && <p>Test SMS is unavailable. Set <code>SMS_TEST_RECIPIENT</code> in DigitalOcean and enable live messaging for at least one template.</p>}
+        {options?.templates.length > 0 && <form className="sms-test-form" onSubmit={send}>
+          <div className="sms-issue">
+            <span>Configured recipient</span>
+            <strong>+91 ••••••{options.recipientLast4}</strong>
+          </div>
+          <label>Template
+            <select value={kind} disabled={sending || Boolean(requestId.current)} onChange={event => setKind(event.target.value)}>
+              {options.templates.map(value => <option key={value} value={value}>{smsTestTemplates[value]}</option>)}
+            </select>
+          </label>
+          <p className="sms-muted">This sends one real SMS using your Telinfy credits.</p>
+          <button type="submit" className="sms-button sms-primary" disabled={sending}>
+            {sending ? 'Queuing…' : 'Send real SMS'}
+          </button>
+        </form>}
+        {error && <p className="sms-error" role="alert">{error}</p>}
+      </div>
+    </div>
+  </dialog>;
+}
+
 function SmsHistoryTab() {
   const [data, setData] = React.useState(null);
   const [error, setError] = React.useState('');
@@ -102,6 +205,8 @@ function SmsHistoryTab() {
   const [applied, setApplied] = React.useState(smsEmptyFilters);
   const [page, setPage] = React.useState(1);
   const [selected, setSelected] = React.useState(null);
+  const [showTest, setShowTest] = React.useState(false);
+  const [testNotice, setTestNotice] = React.useState('');
 
   React.useEffect(() => {
     const request = new AbortController();
@@ -158,10 +263,17 @@ function SmsHistoryTab() {
         <h2 id="sms-history-title">SMS History</h2>
         <p>Review order confirmations and shipment tracking messages.</p>
       </div>
-      <a className="sms-button" href="https://hub.telinfy.com/" target="_blank" rel="noreferrer">
-        Telinfy Reports <span aria-hidden="true">↗</span>
-      </a>
+      <div className="sms-heading-actions">
+        <a className="sms-button" href="https://hub.telinfy.com/" target="_blank" rel="noreferrer">
+          Telinfy Reports <span aria-hidden="true">↗</span>
+        </a>
+        {data && <button type="button" className="sms-button sms-primary" onClick={() => setShowTest(true)}>Send Test SMS</button>}
+      </div>
     </header>
+    {testNotice && <div className="sms-test-notice">
+      <p role="status">{testNotice}</p>
+      <button className="sms-button" type="button" onClick={() => setApplied({ ...applied })}>Refresh messages</button>
+    </div>}
 
     {data && <section className="sms-overview" aria-label="Message summary for the selected date range">
       <div className="sms-counts">
@@ -231,7 +343,7 @@ function SmsHistoryTab() {
                   <strong>{message.createdAt ? smsDate.format(new Date(message.createdAt)) : 'Unavailable'}</strong>
                   {message.createdAt && <span className="sms-cell-secondary">{smsTime.format(new Date(message.createdAt))}</span>}
                 </td>
-                <td role="cell"><strong>{message.orderName || 'Order unavailable'}</strong>
+                <td role="cell"><strong>{message.manualTest ? 'Test SMS' : message.orderName || 'Order unavailable'}</strong>
                   <span className="sms-cell-secondary">{smsRecipient(message) || 'Recipient unavailable'}</span>
                 </td>
                 <td role="cell"><span>{message.templateName}</span>
@@ -263,6 +375,10 @@ function SmsHistoryTab() {
     </section>
     <p className="sms-footnote">Accepted messages have been received by Telinfy. Check Telinfy Reports for delivery. Older messages may have missing details.</p>
     {selected && <SmsMessageDetails message={selected} onClose={() => setSelected(null)} />}
+    {showTest && <SmsTestDialog onClose={() => setShowTest(false)} onQueued={status => {
+      setTestNotice(status === 'queued' ? 'Test SMS queued. Refresh the message log to see the result.' : 'Test request already submitted. Check the message log for its status.');
+      applyFilters(smsEmptyFilters);
+    }} />}
   </section>;
 }
 

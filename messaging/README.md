@@ -18,6 +18,12 @@ New jobs retain recipient, rendered message, template ID, sender, and a bounded 
 
 Migration adds a history index but is not required to read the history. Run `npm run messaging:migrate` with the intended MongoDB environment if the index has not yet been created; assess performance before using the M0 staging database for production.
 
+#### Manual test SMS
+
+Set `SMS_TEST_RECIPIENT` to one authorized Indian mobile number as an encrypted runtime variable on the existing web service. In Shopify Admin, open **SMS History → Send Test SMS**, choose an enabled template and confirm the send. The worker checks Telinfy's template and wallet, then tries the real send using sample order or shipment details. It uses no Shopify order. Test messages appear in SMS History with a **Test SMS** label and the recorded outcome. Leave the variable empty to disable manual sends. Dry-run mode also disables them.
+
+`GET /messaging/api/test-sms` returns the available template kinds and masked recipient suffix to authenticated staff. `POST /messaging/api/test-sms` accepts a JSON template `kind` and a UUID v4 `requestId`. A queued request returns 202. Repeating that ID returns `already_submitted`. The all-staff limit is one new queued test per shop per minute, with 429 for additional requests. Telinfy acceptance and handset delivery can be checked in SMS History and Telinfy Reports respectively.
+
 Use the dedicated `bhima_messaging_staging` MongoDB database on the merchant's Atlas Free cluster, not an existing application database. Keep the Atlas connection string in the ignored `messaging/.env` as `MONGODB_URI` for local testing. For DigitalOcean, provide it as an encrypted runtime environment variable instead. Atlas Free has storage, throughput and availability limits; monitor its current plan and usage before any production use.
 
 To use the combined app, set the following in the process environment (DigitalOcean variables, or the root ignored `.env` for local work). Never commit real secrets:

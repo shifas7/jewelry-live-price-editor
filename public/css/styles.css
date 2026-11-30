@@ -389,6 +389,7 @@ body {
 }
 
 .sms-heading p { margin-top: 6px; color: var(--sms-muted); }
+.sms-heading-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .sms-button {
     display: inline-flex;
@@ -494,8 +495,8 @@ body {
     border-bottom: 1px solid var(--sms-border);
 }
 
-.sms-filters label { display: grid; min-width: 0; gap: 5px; color: var(--sms-muted); font-size: 12px; font-weight: 600; }
-.sms-filters :is(input, select) {
+.sms-filters label, .sms-test-form label { display: grid; min-width: 0; gap: 5px; color: var(--sms-muted); font-size: 12px; font-weight: 600; }
+.sms-filters :is(input, select), .sms-test-form select {
     width: 100%;
     min-width: 0;
     min-height: 36px;
@@ -531,6 +532,9 @@ body {
 .sms-empty strong { display: block; color: var(--sms-ink); margin-bottom: 4px; }
 .sms-error { color: #982d30; }
 .sms-footnote { margin: 11px 2px 0; }
+.sms-test-form { display: grid; width: 100%; justify-items: start; gap: 14px; }
+.sms-test-form > :is(label, div) { width: 100%; }
+.sms-test-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; padding: 12px 16px; border: 1px solid #c9e3d4; border-radius: 10px; background: #edf7f1; color: #1d6645; }
 
 body:has(.sms-drawer[open]) { overflow: hidden; }
 

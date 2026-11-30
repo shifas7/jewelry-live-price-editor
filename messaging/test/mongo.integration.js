@@ -1,6 +1,6 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { SignJWT } from 'jose';
 import { createMongoStorage } from '../src/mongo-repository.js';
 import { createEmbeddedMessaging } from '../src/embedded.js';
@@ -134,19 +134,28 @@ test('embedded price app accepts signed raw webhook and wakes Mongo worker in dr
   } finally { await embedded.stop(); await new Promise(resolve => server.close(resolve)); }
 });
 
-for (const [scenario, expectedStatus] of [['success', 'accepted'], ['timeout-after-submit', 'uncertain']]) {
+for (const [scenario, expectedStatus] of [
+  ['success', 'accepted'], ['timeout-after-submit', 'uncertain'], ['manual-tracking-test', 'accepted'],
+]) {
   test(`embedded Atlas worker with local Telinfy simulation: ${scenario}`, { skip: !process.env.TELINFY_SIMULATION_URL }, async () => {
     const sim = process.env.TELINFY_SIMULATION_URL;
+    const manualTest = scenario === 'manual-tracking-test';
     assert.match(sim, /^http:\/\/127\.0\.0\.1:\d+\/telinfy$/);
     const reset = await fetch(`${sim}/__test/reset`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scenario }) });
     assert.equal(reset.status, 200);
     const env = { MESSAGING_EMBEDDED_ENABLED: 'true', MONGODB_URI: uri, MONGODB_DATABASE: database,
       SHOPIFY_SHOP: config.shop, SHOPIFY_ADMIN_ACCESS_TOKEN: 'fake-token', SHOPIFY_WEBHOOK_SECRET: 'test-secret',
       TELINFY_API_KEY: 'fake-test-key', FEATURE_ORDER_SMS: 'true', MESSAGING_DRY_RUN: 'false', WORKER_POLL_MS: '600000',
+      FEATURE_TRACKING_SMS: String(manualTest),
+      SMS_TEST_RECIPIENT: manualTest ? '9876543210' : '',
+      SMS_HISTORY_SHOPIFY_CLIENT_ID: 'test-client', SMS_HISTORY_SHOPIFY_CLIENT_SECRET: 'staff-secret',
       SMS_CONFIRMED_STALE_CREDIT_EXPIRY: '2026-10-08 17:57:18' };
     const embedded = createEmbeddedMessaging({ env, logger,
       storageFactory: config => createMongoStorage(config, { collectionPrefix: prefix }),
-      shopifyFactory: () => ({ readiness: async () => ({ accessScopes: ['read_orders'] }), order: async () => order }),
+      shopifyFactory: () => ({
+        readiness: async () => ({ accessScopes: ['read_orders'] }),
+        order: async () => { assert.equal(manualTest, false); return order; },
+      }),
       telinfyFactory: config => new TelinfyClient({ ...config, telinfyBaseUrl: `${sim}/unified/developer`, timeoutMs: 1000 }) });
     const app = createApp({ beforeJson: app => app.use('/messaging', embedded.middleware) });
     const server = app.listen(0, '127.0.0.1');
@@ -154,17 +163,39 @@ for (const [scenario, expectedStatus] of [['success', 'accepted'], ['timeout-aft
     const base = `http://127.0.0.1:${server.address().port}`;
     embedded.start();
     try {
-      const body = '{ "id": 123 }\n';
-      const headers = { 'Content-Type': 'application/json', 'x-shopify-shop-domain': config.shop,
-        'x-shopify-topic': 'orders/create', 'x-shopify-webhook-id': 'embedded-simulation',
-        'x-shopify-hmac-sha256': createHmac('sha256', env.SHOPIFY_WEBHOOK_SECRET).update(body).digest('base64') };
-      const response = await fetch(`${base}/messaging/webhooks/shopify`, { method: 'POST', headers, body });
-      assert.equal(response.status, 200);
+      const now = Math.floor(Date.now() / 1000);
+      const token = await new SignJWT({
+        iss: `https://${config.shop}/admin`, dest: `https://${config.shop}`,
+        aud: env.SMS_HISTORY_SHOPIFY_CLIENT_ID, sub: '42', nbf: now - 1, exp: now + 60,
+      }).setProtectedHeader({ alg: 'HS256' }).sign(new TextEncoder().encode(env.SMS_HISTORY_SHOPIFY_CLIENT_SECRET));
+      const staffHeaders = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+      if (manualTest) {
+        const body = JSON.stringify({ kind: 'tracking', requestId: randomUUID() });
+        const post = () => fetch(`${base}/messaging/api/test-sms`, { method: 'POST', headers: staffHeaders, body });
+        const responses = await Promise.all([post(), post()]);
+        assert.deepEqual(responses.map(response => response.status).sort(), [200, 202]);
+      } else {
+        const body = '{ "id": 123 }\n';
+        const headers = { 'Content-Type': 'application/json', 'x-shopify-shop-domain': config.shop,
+          'x-shopify-topic': 'orders/create', 'x-shopify-webhook-id': 'embedded-simulation',
+          'x-shopify-hmac-sha256': createHmac('sha256', env.SHOPIFY_WEBHOOK_SECRET).update(body).digest('base64') };
+        const response = await fetch(`${base}/messaging/webhooks/shopify`, { method: 'POST', headers, body });
+        assert.equal(response.status, 200);
+      }
       const deadline = Date.now() + 15000;
       while (Date.now() < deadline && !(await repository.messages.findOne({ status: expectedStatus }))) {
         await new Promise(resolve => setTimeout(resolve, 50));
       }
       assert.equal(await repository.messages.countDocuments({ status: expectedStatus }), 1);
+      if (manualTest) {
+        const history = await fetch(`${base}/messaging/api/history`, { headers: staffHeaders });
+        assert.equal(history.status, 200);
+        const { messages } = await history.json();
+        assert.equal(messages.length, 1);
+        assert.equal(messages[0].manualTest, true);
+        assert.equal(messages[0].status, 'accepted');
+        assert.equal(messages[0].history[0].status, 'accepted');
+      }
       const state = await (await fetch(`${sim}/__test/state`)).json();
       assert.equal(state.calls.length, 1);
     } finally { await embedded.stop(); await new Promise(resolve => server.close(resolve)); }

@@ -7,6 +7,43 @@ const root = process.env.TELINFY_SIMULATION_URL;
 if (!root || !/^http:\/\/127\.0\.0\.1:\d+\/telinfy$/.test(root)) {
   throw new Error('TELINFY_SIMULATION_URL must point to a local Postman simulation');
 }
+
+for (const [kind, scenario, templateId, status] of [
+  ['order_confirmation', 'success', '1777179214792762931', 'accepted'],
+  ['tracking', 'manual-tracking-test', '1777179214853851012', 'accepted'],
+  ['order_confirmation', 'timeout-after-submit', '1777179214792762931', 'uncertain'],
+]) {
+  test(`manual test SMS against local Telinfy: ${kind} ${scenario}`, async () => {
+    await control('reset', { scenario });
+    const config = {
+      dryRun: false, orderSms: true, trackingSms: true, testSmsRecipient: '9876543210',
+      sender: 'BIMJWL', orderTemplateId: '1777179214792762931', trackingTemplateId: '1777179214853851012',
+      confirmedStaleCreditExpiry: '2026-10-08 17:57:18', recipientAllowlist: [], leaseSeconds: 120, maxAttempts: 3,
+      telinfyBaseUrl: `${root}/unified/developer`, telinfyApiKey: 'fake-test-key', timeoutMs: 1000,
+    };
+    let completion;
+    const repository = {
+      recoverExpired: async () => {},
+      claim: async () => ({ id: 'manual-test', kind, attempts: 1, payload: {
+        testRecipient: config.testSmsRecipient,
+        ...(kind === 'tracking' ? { carrier: 'Test Courier', trackingNumber: '1000000000' } : {}),
+      } }),
+      finish: async (_id, result) => { completion = result; },
+    };
+    await processOne({
+      config, repository, telinfy: new TelinfyClient(config),
+      shopify: { order: async () => assert.fail('Manual test must never read a Shopify order') }, logger: { info() {} },
+    });
+    assert.equal(completion.status, status);
+    assert.equal(completion.details.template_id, templateId);
+    assert.equal(completion.details.order_name, 'TEST1001');
+    if (status === 'uncertain') assert.equal(completion.errorCode, 'telinfy_connection_unknown');
+    const state = await control('state');
+    assert.equal(state.calls.length, 1);
+    assert.equal(state.calls[0].templateId, templateId);
+    assert.equal(state.calls[0].recipientLast4, '3210');
+  });
+}
 const control = async (route, body) => {
   const response = await fetch(`${root}/__test/${route}`, body ? {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),

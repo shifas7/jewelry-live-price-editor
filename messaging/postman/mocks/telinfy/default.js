@@ -44,6 +44,7 @@ const examples = {
 };
 const example = name => JSON.parse(JSON.stringify(examples[name]));
 const expectedText = 'Dear Test Customer, your order TEST1001 has been received successfully. Thank you for choosing Bhima Jewellery.For any assistance or support, please feel free to contact us at 854 777 1 777';
+const trackingTestText = 'Dear  Customer, your orderTEST1001 has been shipped! Carrier: Test Courier | Tracking #: 1000000000\n\nThank you for choosing Bhima Jewellery.\n\nFor any assistance or support, please feel free to contact us at 854 777 1 777';
 
 http.createServer(async (req, res) => {
   const send = (code, value) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(value)); };
@@ -69,7 +70,12 @@ http.createServer(async (req, res) => {
       return send(200, result);
     }
     if (pathname === '/api/v1/sms/send' && req.method === 'POST') {
-      const expected = { Sender_Name: 'BIMJWL', SMS_Message: expectedText, mobile_Number: '9876543210', template_id: '1777179214792762931' };
+      const isTrackingTest = state.scenario === 'manual-tracking-test';
+      const expected = {
+        Sender_Name: 'BIMJWL', mobile_Number: '9876543210',
+        SMS_Message: isTrackingTest ? trackingTestText : expectedText,
+        template_id: isTrackingTest ? '1777179214853851012' : '1777179214792762931',
+      };
       const body = req.body;
       if (!body || Object.keys(body).length !== 4 || Object.entries(expected).some(([key, value]) => body[key] !== value)) {
         return send(400, { success: false, message: 'Request differs from the confirmed single-recipient contract' });

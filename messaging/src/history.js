@@ -41,7 +41,19 @@ export function createHistoryHandlers({ repository }) {
         repository.messages.aggregate([{ $match: base }, { $group: { _id: '$status', count: { $sum: 1 } } }]).toArray(),
       ]);
       const counts = Object.fromEntries(allowedStatuses.map(s => [s, 0])); for (const item of grouped) if (Object.hasOwn(counts, item._id)) counts[item._id] = item.count;
-      res.set('Cache-Control', 'no-store').json({ page, pageSize: limit, total, counts, messages: rows.map(row => ({ id: String(row._id), kind: row.kind, templateName: templateNames[row.kind] || 'Unknown', templateId: row.details?.template_id || null, sender: row.details?.sender || null, orderName: row.details?.order_name || null, orderId: row.payload?.orderId || null, recipient: row.details?.recipient || null, recipientLast4: row.recipient_last4 || null, message: row.details?.message || null, carrier: row.payload?.carrier || null, trackingNumber: row.payload?.trackingNumber || null, status: row.status, deliveryStatus: 'unknown', errorCode: row.error_code || null, attempts: row.attempts || 0, createdAt: row.created_at, completedAt: row.completed_at || null, history: row.history || [] })) });
+      const messages = rows.map(row => ({
+        id: String(row._id), kind: row.kind, templateName: templateNames[row.kind] || 'Unknown',
+        templateId: row.details?.template_id || null, sender: row.details?.sender || null,
+        orderName: row.details?.order_name || null, orderId: row.payload?.orderId || null,
+        recipient: row.details?.recipient || null, recipientLast4: row.recipient_last4 || row.payload?.testRecipient?.slice(-4) || null,
+        message: row.details?.message || null, carrier: row.payload?.carrier || null,
+        trackingNumber: row.payload?.trackingNumber || null,
+        manualTest: Boolean(row.payload?.testRecipient),
+        status: row.status, deliveryStatus: 'unknown', errorCode: row.error_code || null,
+        attempts: row.attempts || 0, createdAt: row.created_at, completedAt: row.completed_at || null,
+        history: row.history || [],
+      }));
+      res.set('Cache-Control', 'no-store').json({ page, pageSize: limit, total, counts, messages });
     } catch { res.status(503).json({ error: 'history_unavailable' }); }
   };
 }

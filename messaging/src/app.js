@@ -3,13 +3,17 @@ import { webhookSignatureStatus } from './webhook-auth.js';
 import { notificationJobs } from './notifications.js';
 import { safeError } from './diagnostics.js';
 import { createHistoryHandlers, requireShopifyStaff } from './history.js';
+import { createTestSmsHandler, testSmsOptions } from './test-sms.js';
 
 export function createMessagingApp({ config, repository, logger = console, staffAuth = {} }) {
   const app = express();
   app.disable('x-powered-by');
+  const staffOnly = requireShopifyStaff({ ...staffAuth, shop: config.shop });
   app.get('/healthz', (_req, res) => res.json({ status: 'ok' }));
   app.get('/app-config', (_req, res) => { res.set('Cache-Control', 'no-store').json({ apiKey: staffAuth.apiKey || '' }); });
-  app.get('/api/history', requireShopifyStaff({ ...staffAuth, shop: config.shop }), createHistoryHandlers({ repository }));
+  app.get('/api/history', staffOnly, createHistoryHandlers({ repository }));
+  app.get('/api/test-sms', staffOnly, (_req, res) => res.set('Cache-Control', 'no-store').json(testSmsOptions(config, repository)));
+  app.post('/api/test-sms', staffOnly, express.json({ limit: '1kb' }), createTestSmsHandler({ config, repository }));
   app.get('/readyz', async (_req, res) => {
     try { await repository.ready(); res.json({ status: 'ready' }); }
     catch (error) {
@@ -54,6 +58,7 @@ export function createMessagingApp({ config, repository, logger = console, staff
     }
   });
   app.use((error, _req, res, _next) => {
+    if (error.type === 'entity.parse.failed') return res.status(400).json({ error: 'invalid_json' });
     res.status(error.type === 'entity.too.large' ? 413 : 500).json({ error: 'request_failed' });
   });
   return app;

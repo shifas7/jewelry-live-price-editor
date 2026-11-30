@@ -1,5 +1,6 @@
 import dotenv from 'dotenv';
 import { fileURLToPath } from 'node:url';
+import { indianMobile } from './phone.js';
 
 export const envPath = fileURLToPath(new URL('../.env', import.meta.url));
 export const DEFAULT_BASE_URL = 'https://hub.telinfy.com/unified/developer';
@@ -27,6 +28,11 @@ function integer(env, key, fallback, minimum, maximum) {
     throw new Error(`${key} must be an integer from ${minimum} to ${maximum}`);
   }
   return value;
+}
+
+function testRecipient(value) {
+  try { return indianMobile(value); }
+  catch { return ''; }
 }
 
 export function normalizeShop(value = '') {
@@ -64,6 +70,7 @@ export function readConfig(env = process.env, { requireDatabase = true } = {}) {
     trackingSms: flag(env, 'FEATURE_TRACKING_SMS'),
     dryRun: flag(env, 'MESSAGING_DRY_RUN', true),
     allowTestOrders: flag(env, 'ALLOW_TEST_ORDERS'),
+    testSmsRecipient: testRecipient(env.SMS_TEST_RECIPIENT),
     recipientAllowlist: (env.MESSAGE_RECIPIENT_ALLOWLIST || '').split(',').map(x => x.trim()).filter(Boolean),
     timeoutMs: integer(env, 'PROVIDER_TIMEOUT_MS', 10000, 100, 30000),
     pollMs: integer(env, 'WORKER_POLL_MS', 2000, 100, 900000),
