@@ -8,7 +8,9 @@ The root Price Manager application can host the webhook and worker in one proces
 
 ### SMS History tab
 
-The Price Manager has a read-only SMS History tab for the MongoDB embedded service. It must be opened inside Shopify Admin: the history API validates a short-lived Shopify App Bridge ID token using `SHOPIFY_API_KEY`, the same Shopify app's `SHOPIFY_WEBHOOK_SECRET` (or `SHOPIFY_API_SECRET` if no override exists), and the configured shop domain. Never use a store-level notification webhook secret for this purpose. Missing or invalid credentials fail closed. An App Bridge ID token confirms an authenticated user of the installed app; it does not add staff-role checks beyond Shopify's app access.
+Open the read-only SMS History tab from the installed Price Manager app in Shopify Admin. When this embedded app has its own credentials, copy its client ID and secret from the Shopify Dev Dashboard app settings into `SMS_HISTORY_SHOPIFY_CLIENT_ID` and `SMS_HISTORY_SHOPIFY_CLIENT_SECRET`. Set both on the existing DigitalOcean web service and store the secret as an encrypted runtime variable. In a single-app setup, leave both blank to reuse `SHOPIFY_API_KEY` and `SHOPIFY_API_SECRET`.
+
+The history API checks the App Bridge ID token against that credential pair and the configured shop domain. A partial pair or invalid token is rejected. `SHOPIFY_WEBHOOK_SECRET` is used separately for incoming notification webhooks. Shopify's app access controls determine which staff can open the app.
 
 `GET /messaging/api/history` requires a `Bearer` ID token. Optional `from` and `to` are inclusive India-local dates (`YYYY-MM-DD`); `kind`, `status`, `search`, and one-based `page` filter the results. Summary counts use the date range, while the table also applies the other filters. `GET /messaging/app-config` provides only the public Shopify app client ID. The endpoint returns 503 when embedded MongoDB history is unavailable, and the PostgreSQL backend does not implement history.
 

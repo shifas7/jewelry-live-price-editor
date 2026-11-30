@@ -3,6 +3,7 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { readShopifyStaffCredentials } from '../../messaging/src/config.js';
 
 dotenv.config();
 
@@ -23,7 +24,7 @@ export function createApp({ beforeJson } = {}) {
   app.get(['/', '/index.html'], async (_req, res, next) => {
     try {
       const html = await readFile(fileURLToPath(new URL('../../public/index.html', import.meta.url)), 'utf8');
-      const key = process.env.SHOPIFY_API_KEY || '';
+      const { apiKey: key = '' } = readShopifyStaffCredentials();
       const bridge = /^[A-Za-z0-9_-]+$/.test(key)
         ? `<meta name="shopify-api-key" content="${key}"><script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>`
         : '';

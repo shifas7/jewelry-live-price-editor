@@ -80,7 +80,9 @@ test('unknown results and abandoned leases are held without automatic resends', 
 
 test('embedded price app accepts signed raw webhook and wakes Mongo worker in dry-run', async () => {
   const env = { MESSAGING_EMBEDDED_ENABLED: 'true', MONGODB_URI: uri, MONGODB_DATABASE: database,
-    SHOPIFY_SHOP: config.shop, SHOPIFY_ADMIN_ACCESS_TOKEN: 'fake-token', SHOPIFY_WEBHOOK_SECRET: 'test-secret', SHOPIFY_API_KEY: 'test-client',
+    SHOPIFY_SHOP: config.shop, SHOPIFY_ADMIN_ACCESS_TOKEN: 'fake-token', SHOPIFY_WEBHOOK_SECRET: 'test-secret',
+    SHOPIFY_API_KEY: 'price-client', SHOPIFY_API_SECRET: 'price-secret',
+    SMS_HISTORY_SHOPIFY_CLIENT_ID: 'test-client', SMS_HISTORY_SHOPIFY_CLIENT_SECRET: 'staff-test-secret',
     FEATURE_ORDER_SMS: 'true', MESSAGING_DRY_RUN: 'true', WORKER_POLL_MS: '600000' };
   const embedded = createEmbeddedMessaging({ env, logger,
     storageFactory: config => createMongoStorage(config, { collectionPrefix: prefix }),
@@ -116,7 +118,12 @@ test('embedded price app accepts signed raw webhook and wakes Mongo worker in dr
     assert.equal(saved.history[0].status, 'dry_run');
     assert.equal((await fetch(`${base}/messaging/api/history`)).status, 401);
     const now = Math.floor(Date.now() / 1000);
-    const token = await new SignJWT({ iss:`https://${config.shop}/admin`, dest:`https://${config.shop}`, aud:'test-client', sub:'42', nbf:now-1, exp:now+60 }).setProtectedHeader({ alg:'HS256' }).sign(new TextEncoder().encode('test-secret'));
+    const claims = { iss: `https://${config.shop}/admin`, dest: `https://${config.shop}`, aud: 'test-client', sub: '42', nbf: now - 1, exp: now + 60 };
+    const sign = secret => new SignJWT(claims).setProtectedHeader({ alg: 'HS256' }).sign(new TextEncoder().encode(secret));
+    const webhookToken = await sign(env.SHOPIFY_WEBHOOK_SECRET);
+    const rejected = await fetch(`${base}/messaging/api/history`, { headers: { Authorization: `Bearer ${webhookToken}` } });
+    assert.equal(rejected.status, 401);
+    const token = await sign(env.SMS_HISTORY_SHOPIFY_CLIENT_SECRET);
     const history = await fetch(`${base}/messaging/api/history?kind=order_confirmation&search=TEST1001`, { headers: { Authorization:`Bearer ${token}` } });
     assert.equal(history.status, 200);
     const result = await history.json();

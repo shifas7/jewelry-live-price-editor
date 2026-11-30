@@ -1,4 +1,4 @@
-import { readConfig } from './config.js';
+import { readConfig, readShopifyStaffCredentials } from './config.js';
 import { createStorage } from './storage.js';
 import { createMessagingApp } from './app.js';
 import { ShopifyClient } from './shopify.js';
@@ -51,7 +51,7 @@ export function createEmbeddedMessaging({ env = process.env, logger = console,
       repository.enqueue = async input => { const result = await enqueue(input); if (result.queued) signal.wake(); return result; };
       const shopify = shopifyFactory(config);
       const telinfy = telinfyFactory(config);
-      handler = createMessagingApp({ config, repository, logger, staffAuth: { apiKey: env.SHOPIFY_API_KEY, apiSecret: env.SHOPIFY_WEBHOOK_SECRET || env.SHOPIFY_API_SECRET } });
+      handler = createMessagingApp({ config, repository, logger, staffAuth: readShopifyStaffCredentials(env) });
       let initialized = false;
       while (!stopping) {
         let stage = 'worker';

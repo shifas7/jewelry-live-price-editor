@@ -8,6 +8,12 @@ export function loadEnvironment() {
   dotenv.config({ path: envPath, quiet: true });
 }
 
+export function readShopifyStaffCredentials(env = process.env) {
+  const { SMS_HISTORY_SHOPIFY_CLIENT_ID: apiKey, SMS_HISTORY_SHOPIFY_CLIENT_SECRET: apiSecret } = env;
+  if (apiKey || apiSecret) return apiKey && apiSecret ? { apiKey, apiSecret } : {};
+  return { apiKey: env.SHOPIFY_API_KEY, apiSecret: env.SHOPIFY_API_SECRET };
+}
+
 function flag(env, key, fallback = false) {
   const value = env[key];
   if (value === undefined || value === '') return fallback;
