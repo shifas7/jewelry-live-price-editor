@@ -50,6 +50,8 @@ export function readConfig(env = process.env, { requireDatabase = true } = {}) {
   if (baseUrl !== DEFAULT_BASE_URL) throw new Error('Unsupported TELINFY_BASE_URL');
   const databaseProvider = env.MESSAGING_DATABASE_PROVIDER || (env.MONGODB_URI ? 'mongodb' : 'postgres');
   if (!['mongodb', 'postgres'].includes(databaseProvider)) throw new Error('Unsupported messaging database provider');
+  const recipientAllowlist = (env.MESSAGE_RECIPIENT_ALLOWLIST || '').split(',').map(value => value.trim()).filter(Boolean);
+  const manualRecipient = env.SMS_TEST_RECIPIENT?.trim() || (recipientAllowlist.length === 1 ? recipientAllowlist[0] : '');
   const config = {
     port: integer(env, 'PORT', 3010, 1, 65535),
     databaseProvider,
@@ -70,8 +72,8 @@ export function readConfig(env = process.env, { requireDatabase = true } = {}) {
     trackingSms: flag(env, 'FEATURE_TRACKING_SMS'),
     dryRun: flag(env, 'MESSAGING_DRY_RUN', true),
     allowTestOrders: flag(env, 'ALLOW_TEST_ORDERS'),
-    testSmsRecipient: testRecipient(env.SMS_TEST_RECIPIENT),
-    recipientAllowlist: (env.MESSAGE_RECIPIENT_ALLOWLIST || '').split(',').map(x => x.trim()).filter(Boolean),
+    testSmsRecipient: testRecipient(manualRecipient),
+    recipientAllowlist,
     timeoutMs: integer(env, 'PROVIDER_TIMEOUT_MS', 10000, 100, 30000),
     pollMs: integer(env, 'WORKER_POLL_MS', 2000, 100, 900000),
     leaseSeconds: integer(env, 'WORKER_LEASE_SECONDS', 120, 60, 3600),

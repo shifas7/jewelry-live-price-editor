@@ -20,7 +20,9 @@ Migration adds a history index but is not required to read the history. Run `npm
 
 #### Manual test SMS
 
-Set `SMS_TEST_RECIPIENT` to one authorized Indian mobile number as an encrypted runtime variable on the existing web service. In Shopify Admin, open **SMS History → Send Test SMS**, choose an enabled template and confirm the send. The worker checks Telinfy's template and wallet, then tries the real send using sample order or shipment details. It uses no Shopify order. Test messages appear in SMS History with a **Test SMS** label and the recorded outcome. Leave the variable empty to disable manual sends. Dry-run mode also disables them.
+The **Send Test SMS** button uses the existing `MESSAGE_RECIPIENT_ALLOWLIST` when it contains one authorized Indian mobile number. To select a separate test number or enable testing when the allowlist has multiple numbers, set `SMS_TEST_RECIPIENT` as an encrypted runtime variable on the existing web service. The dedicated value takes precedence. Leave both recipient settings empty to disable manual sends. Dry-run mode also disables them.
+
+In Shopify Admin, open **SMS History → Send Test SMS**, choose an enabled template and confirm the send. The worker checks Telinfy's template and wallet before sending sample order or shipment details. It uses no Shopify order. Test messages appear in SMS History with a **Test SMS** label and the recorded outcome.
 
 `GET /messaging/api/test-sms` returns the available template kinds and masked recipient suffix to authenticated staff. `POST /messaging/api/test-sms` accepts a JSON template `kind` and a UUID v4 `requestId`. A queued request returns 202. Repeating that ID returns `already_submitted`. The all-staff limit is one new queued test per shop per minute, with 429 for additional requests. Telinfy acceptance and handset delivery can be checked in SMS History and Telinfy Reports respectively.
 

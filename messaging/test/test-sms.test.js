@@ -74,3 +74,13 @@ test('invalid test recipient leaves notifications usable and recipient changes s
   assert.equal(completion?.status, 'skipped');
   assert.equal(completion?.errorCode, 'test_sms_unavailable');
 });
+
+test('manual tests reuse a single configured recipient or use the dedicated override', () => {
+  const read = env => readConfig(env, { requireDatabase: false });
+  const single = { MESSAGE_RECIPIENT_ALLOWLIST: '+91 98765 43210' };
+  assert.equal(read(single).testSmsRecipient, '9876543210');
+  assert.equal(read({ ...single, SMS_TEST_RECIPIENT: '8765432109' }).testSmsRecipient, '8765432109');
+  assert.equal(read({ ...single, SMS_TEST_RECIPIENT: 'invalid' }).testSmsRecipient, '');
+  assert.equal(read({ MESSAGE_RECIPIENT_ALLOWLIST: '9876543210,8765432109' }).testSmsRecipient, '');
+  assert.deepEqual(read(single).recipientAllowlist, ['+91 98765 43210']);
+});

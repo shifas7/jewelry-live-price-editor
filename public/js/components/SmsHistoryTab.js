@@ -175,7 +175,7 @@ function SmsTestDialog({ onClose, onQueued }) {
       </header>
       <div className="sms-drawer-body">
         {!options && !error && <p role="status" className="sms-muted">Loading test SMS settings…</p>}
-        {options && !options.templates.length && <p>Test SMS is unavailable. Set <code>SMS_TEST_RECIPIENT</code> in DigitalOcean and enable live messaging for at least one template.</p>}
+        {options && !options.templates.length && <p>Test SMS needs one number in <code>MESSAGE_RECIPIENT_ALLOWLIST</code> or a dedicated <code>SMS_TEST_RECIPIENT</code>, with live messaging enabled for at least one template.</p>}
         {options?.templates.length > 0 && <form className="sms-test-form" onSubmit={send}>
           <div className="sms-issue">
             <span>Configured recipient</span>

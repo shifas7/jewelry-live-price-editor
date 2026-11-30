@@ -147,7 +147,7 @@ for (const [scenario, expectedStatus] of [
       SHOPIFY_SHOP: config.shop, SHOPIFY_ADMIN_ACCESS_TOKEN: 'fake-token', SHOPIFY_WEBHOOK_SECRET: 'test-secret',
       TELINFY_API_KEY: 'fake-test-key', FEATURE_ORDER_SMS: 'true', MESSAGING_DRY_RUN: 'false', WORKER_POLL_MS: '600000',
       FEATURE_TRACKING_SMS: String(manualTest),
-      SMS_TEST_RECIPIENT: manualTest ? '9876543210' : '',
+      MESSAGE_RECIPIENT_ALLOWLIST: manualTest ? '9876543210' : '',
       SMS_HISTORY_SHOPIFY_CLIENT_ID: 'test-client', SMS_HISTORY_SHOPIFY_CLIENT_SECRET: 'staff-secret',
       SMS_CONFIRMED_STALE_CREDIT_EXPIRY: '2026-10-08 17:57:18' };
     const embedded = createEmbeddedMessaging({ env, logger,
