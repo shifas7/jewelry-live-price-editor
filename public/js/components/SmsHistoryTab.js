@@ -12,17 +12,7 @@ function SmsHistoryTab() {
       setLoading(true); setError('');
       try {
         if (window.top === window.self) throw new Error('Open Jewelry Price Manager from Shopify Admin to view SMS history.');
-        if (!window.shopify?.idToken) {
-          const response = await fetch('/messaging/app-config');
-          if (!response.ok) throw new Error('Messaging service is unavailable.');
-          const { apiKey } = await response.json();
-          if (!apiKey) throw new Error('Shopify app authentication is not configured.');
-          let meta = document.querySelector('meta[name="shopify-api-key"]');
-          if (!meta) { meta = document.createElement('meta'); meta.name = 'shopify-api-key'; document.head.appendChild(meta); }
-          meta.content = apiKey;
-          await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = 'https://cdn.shopify.com/shopifycloud/app-bridge.js'; script.onload = resolve; script.onerror = reject; document.head.appendChild(script); });
-        }
-        if (!window.shopify?.idToken) throw new Error('Shopify staff authentication is unavailable. Open this app from Shopify Admin.');
+        if (!window.shopify?.idToken) throw new Error('Shopify staff authentication did not initialize. Reopen this app from Shopify Admin.');
         const token = await window.shopify.idToken();
         const params = new URLSearchParams({ ...applied, page: String(page) });
         const response = await fetch(`/messaging/api/history?${params}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });

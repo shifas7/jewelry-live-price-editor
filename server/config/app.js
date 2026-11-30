@@ -1,6 +1,8 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 
 dotenv.config();
 
@@ -16,13 +18,21 @@ export function createApp({ beforeJson } = {}) {
   if (beforeJson) beforeJson(app);
   app.use(express.json());
 
+  // Shopify App Bridge reads its public client ID during page initialization.
+  // The secret never appears in the document; authentication remains server-side.
+  app.get(['/', '/index.html'], async (_req, res, next) => {
+    try {
+      const html = await readFile(fileURLToPath(new URL('../../public/index.html', import.meta.url)), 'utf8');
+      const key = process.env.SHOPIFY_API_KEY || '';
+      const bridge = /^[A-Za-z0-9_-]+$/.test(key)
+        ? `<meta name="shopify-api-key" content="${key}"><script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>`
+        : '';
+      res.set('Cache-Control', 'no-store').type('html').send(html.replace('<!-- SHOPIFY_APP_BRIDGE -->', bridge));
+    } catch (error) { next(error); }
+  });
+
   // Serve static files from public directory
   app.use(express.static('public'));
-
-  // Root redirect
-  app.get('/', (req, res) => {
-    res.redirect('/index.html');
-  });
 
   return app;
 }
