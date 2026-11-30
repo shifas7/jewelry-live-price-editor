@@ -34,7 +34,13 @@ export function createHistoryHandlers({ repository }) {
       if (date.$gte && date.$lt && date.$gte >= date.$lt) return res.status(400).json({ error: 'invalid_date_range' });
       const base = Object.keys(date).length ? { created_at: date } : {};
       const filter = { ...base, ...(status ? { status } : {}), ...(kind ? { kind } : {}) };
-      if (search) { const text = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); filter.$or = ['details.order_name', 'details.recipient', 'details.template_id', 'recipient_last4'].map(key => ({ [key]: { $regex: text, $options: 'i' } })); }
+      if (search) {
+        const text = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        filter.$or = ['details.order_name', 'details.recipient', 'details.template_id', 'recipient_last4']
+          .map(key => ({ [key]: { $regex: text, $options: 'i' } }));
+        const orderId = /^(?:gid:\/\/shopify\/Order\/)?(\d+)$/.exec(search)?.[1];
+        if (orderId) filter.$or.push({ 'payload.orderId': `gid://shopify/Order/${orderId}` });
+      }
       const [rows, total, grouped] = await Promise.all([
         repository.messages.find(filter).sort({ created_at: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).toArray(),
         repository.messages.countDocuments(filter),

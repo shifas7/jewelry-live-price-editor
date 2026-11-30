@@ -22,5 +22,13 @@ test('history requires a valid Shopify staff session and returns only stored inf
     const good=await token(); let r=await fetch(`${url}?search=%5Btest`,{headers:{Authorization:`Bearer ${good}`}}); assert.equal(r.status,200); assert.equal(r.headers.get('cache-control'),'no-store'); const body=await r.json(); assert.equal(body.messages[0].recipient,'9876543210'); assert.equal(body.messages[0].deliveryStatus,'unknown'); assert.equal(body.counts.accepted,1); assert.equal(calls[0].$or[0]['details.order_name'].$regex,'\\[test');
     assert.equal((await fetch(`${url}?status=invalid`,{headers:{Authorization:`Bearer ${good}`}})).status,400);
     assert.equal((await fetch(`${url}?from=2026-02-30`,{headers:{Authorization:`Bearer ${good}`}})).status,400);
+    for (const search of ['123', 'gid://shopify/Order/123']) {
+      const response = await fetch(`${url}?search=${encodeURIComponent(search)}`, { headers: { Authorization: `Bearer ${good}` } });
+      assert.equal(response.status, 200);
+      const { messages: [stored] } = await response.json();
+      assert.equal(stored.orderName, null);
+      assert.equal(stored.orderId, 'gid://shopify/Order/123');
+      assert.deepEqual(calls.at(-1).$or.at(-1), { 'payload.orderId': stored.orderId });
+    }
   } finally {await new Promise(r=>server.close(r));}
 });

@@ -26,6 +26,13 @@ function smsRecipient(message) {
   return message.recipient || (message.recipientLast4 && `•••• ${message.recipientLast4}`);
 }
 
+function smsOrderReference(message) {
+  if (message.manualTest) return 'Test SMS';
+  if (message.orderName) return message.orderName;
+  const id = /^(?:gid:\/\/shopify\/Order\/)?(\d+)$/.exec(String(message.orderId || ''))?.[1];
+  return id ? `Shopify order ID ${id}` : null;
+}
+
 function SmsStatus({ status }) {
   return <span className="sms-status" data-status={status}>{smsStatusLabels[status] || status}</span>;
 }
@@ -63,7 +70,7 @@ function SmsMessageDetails({ message, onClose }) {
       <header className="sms-drawer-header">
         <div>
           <h3 id="sms-detail-title">Message details</h3>
-          <p>{message.manualTest ? 'Test SMS' : message.orderName || message.orderId || 'Order unavailable'}</p>
+          <p>{smsOrderReference(message) || 'Order unavailable'}</p>
         </div>
         <button type="button" className="sms-button sms-close" aria-label="Close message details" autoFocus onClick={() => dialog.current.close()}>×</button>
       </header>
@@ -343,7 +350,7 @@ function SmsHistoryTab() {
                   <strong>{message.createdAt ? smsDate.format(new Date(message.createdAt)) : 'Unavailable'}</strong>
                   {message.createdAt && <span className="sms-cell-secondary">{smsTime.format(new Date(message.createdAt))}</span>}
                 </td>
-                <td role="cell"><strong>{message.manualTest ? 'Test SMS' : message.orderName || 'Order unavailable'}</strong>
+                <td role="cell"><strong>{smsOrderReference(message) || 'Order unavailable'}</strong>
                   <span className="sms-cell-secondary">{smsRecipient(message) || 'Recipient unavailable'}</span>
                 </td>
                 <td role="cell"><span>{message.templateName}</span>
