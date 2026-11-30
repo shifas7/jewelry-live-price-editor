@@ -8,19 +8,23 @@ export async function processOne({ config, repository, shopify, telinfy, logger 
   const job = await repository.claim();
   if (!job) return false;
   let recipientLast4 = null;
+  let details = { template_id: job.kind === 'order_confirmation' ? config.orderTemplateId : config.trackingTemplateId, sender: config.sender };
   let completion;
   try {
     const enabled = job.kind === 'order_confirmation' ? config.orderSms : job.kind === 'tracking' && config.trackingSms;
     if (!enabled) throw new IntegrationError('feature_disabled', { disposition: 'skipped' });
     const order = await shopify.order(job.payload.orderId);
+    details.order_name = order.name || null;
     if (order.cancelledAt) throw new IntegrationError('order_cancelled', { disposition: 'skipped' });
     if (order.test && !config.allowTestOrders) throw new IntegrationError('test_order_disabled', { disposition: 'skipped' });
     const recipient = orderRecipient(order);
     recipientLast4 = recipient.slice(-4);
+    details.recipient = recipient;
     if (config.recipientAllowlist.length && !config.recipientAllowlist.map(indianMobile).includes(recipient)) {
       throw new IntegrationError('recipient_not_allowlisted', { disposition: 'skipped' });
     }
     const text = job.kind === 'order_confirmation' ? orderMessage(order) : trackingMessage(order, job.payload);
+    details.message = text;
     if (config.dryRun) completion = { status: 'dry_run' };
     else {
       await validateLiveSms(config, telinfy);
@@ -37,7 +41,7 @@ export async function processOne({ config, repository, shopify, telinfy, logger 
   }
   // Keep this outside the send catch: failure to persist acceptance must leave the
   // lease for recovery, rather than converting an already-sent SMS to a retry.
-  await repository.finish(job.id, { ...completion, recipientLast4 });
+  await repository.finish(job.id, { ...completion, recipientLast4, details });
   logger.info(JSON.stringify({ event: 'message_processed', jobId: job.id, kind: job.kind, status: completion.status, errorCode: completion.errorCode }));
   return true;
 }

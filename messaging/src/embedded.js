@@ -51,7 +51,7 @@ export function createEmbeddedMessaging({ env = process.env, logger = console,
       repository.enqueue = async input => { const result = await enqueue(input); if (result.queued) signal.wake(); return result; };
       const shopify = shopifyFactory(config);
       const telinfy = telinfyFactory(config);
-      handler = createMessagingApp({ config, repository, logger });
+      handler = createMessagingApp({ config, repository, logger, staffAuth: { apiKey: env.SHOPIFY_API_KEY, apiSecret: env.SHOPIFY_WEBHOOK_SECRET || env.SHOPIFY_API_SECRET } });
       let initialized = false;
       while (!stopping) {
         let stage = 'worker';

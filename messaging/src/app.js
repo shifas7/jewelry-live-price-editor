@@ -2,11 +2,14 @@ import express from 'express';
 import { webhookSignatureStatus } from './webhook-auth.js';
 import { notificationJobs } from './notifications.js';
 import { safeError } from './diagnostics.js';
+import { createHistoryHandlers, requireShopifyStaff } from './history.js';
 
-export function createMessagingApp({ config, repository, logger = console }) {
+export function createMessagingApp({ config, repository, logger = console, staffAuth = {} }) {
   const app = express();
   app.disable('x-powered-by');
   app.get('/healthz', (_req, res) => res.json({ status: 'ok' }));
+  app.get('/app-config', (_req, res) => { res.set('Cache-Control', 'no-store').json({ apiKey: staffAuth.apiKey || '' }); });
+  app.get('/api/history', requireShopifyStaff({ ...staffAuth, shop: config.shop }), createHistoryHandlers({ repository }));
   app.get('/readyz', async (_req, res) => {
     try { await repository.ready(); res.json({ status: 'ready' }); }
     catch (error) {

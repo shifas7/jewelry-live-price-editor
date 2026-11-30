@@ -360,3 +360,17 @@ body {
     gap: 8px;
     justify-content: center;
 }
+.sms-history { padding: 24px; }
+.sms-heading { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: center; }
+.sms-filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 20px 0; }
+.sms-filters label { display: grid; gap: 5px; }
+.sms-filters input, .sms-filters select, .sms-history button { padding: 8px; border: 1px solid #c8c8c8; border-radius: 5px; }
+.sms-counts { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0; }
+.sms-counts div { display: grid; gap: 4px; border: 1px solid #ddd; border-radius: 8px; padding: 12px; min-width: 110px; }
+.sms-counts strong { font-size: 22px; }
+.sms-table-wrap { overflow-x: auto; }
+.sms-table { width: 100%; border-collapse: collapse; }
+.sms-table th, .sms-table td { text-align: left; padding: 10px; border-bottom: 1px solid #ddd; }
+.sms-pagination { display: flex; gap: 12px; align-items: center; margin: 18px 0; }
+.sms-details { border: 1px solid #ddd; padding: 18px; border-radius: 8px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.sms-error { color: #a11; }

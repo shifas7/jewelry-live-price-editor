@@ -1,6 +1,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
+import { SignJWT } from 'jose';
 import { createMongoStorage } from '../src/mongo-repository.js';
 import { createEmbeddedMessaging } from '../src/embedded.js';
 import { createApp } from '../../server/config/app.js';
@@ -79,7 +80,7 @@ test('unknown results and abandoned leases are held without automatic resends', 
 
 test('embedded price app accepts signed raw webhook and wakes Mongo worker in dry-run', async () => {
   const env = { MESSAGING_EMBEDDED_ENABLED: 'true', MONGODB_URI: uri, MONGODB_DATABASE: database,
-    SHOPIFY_SHOP: config.shop, SHOPIFY_ADMIN_ACCESS_TOKEN: 'fake-token', SHOPIFY_WEBHOOK_SECRET: 'test-secret',
+    SHOPIFY_SHOP: config.shop, SHOPIFY_ADMIN_ACCESS_TOKEN: 'fake-token', SHOPIFY_WEBHOOK_SECRET: 'test-secret', SHOPIFY_API_KEY: 'test-client',
     FEATURE_ORDER_SMS: 'true', MESSAGING_DRY_RUN: 'true', WORKER_POLL_MS: '600000' };
   const embedded = createEmbeddedMessaging({ env, logger,
     storageFactory: config => createMongoStorage(config, { collectionPrefix: prefix }),
@@ -108,6 +109,21 @@ test('embedded price app accepts signed raw webhook and wakes Mongo worker in dr
       await new Promise(resolve => setTimeout(resolve, 25));
     }
     assert.equal(await repository.messages.countDocuments({ status: 'dry_run' }), 1);
+    const saved = await repository.messages.findOne({ status: 'dry_run' });
+    assert.equal(saved.details.recipient, '9876543210');
+    assert.equal(saved.details.template_id, '1777179214792762931');
+    assert.match(saved.details.message, /order/);
+    assert.equal(saved.history[0].status, 'dry_run');
+    assert.equal((await fetch(`${base}/messaging/api/history`)).status, 401);
+    const now = Math.floor(Date.now() / 1000);
+    const token = await new SignJWT({ iss:`https://${config.shop}/admin`, dest:`https://${config.shop}`, aud:'test-client', sub:'42', nbf:now-1, exp:now+60 }).setProtectedHeader({ alg:'HS256' }).sign(new TextEncoder().encode('test-secret'));
+    const history = await fetch(`${base}/messaging/api/history?kind=order_confirmation&search=TEST1001`, { headers: { Authorization:`Bearer ${token}` } });
+    assert.equal(history.status, 200);
+    const result = await history.json();
+    assert.equal(result.total, 1);
+    assert.equal(result.messages[0].recipient, '9876543210');
+    assert.equal(result.messages[0].status, 'dry_run');
+    assert.equal(result.messages[0].deliveryStatus, 'unknown');
   } finally { await embedded.stop(); await new Promise(resolve => server.close(resolve)); }
 });
 

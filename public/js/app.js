@@ -246,6 +246,9 @@ function App() {
         >
           Discounts
         </button>
+        <button className={`tab ${activeTab === "sms" ? "active" : ""}`} onClick={() => setActiveTab("sms")}>
+          SMS History
+        </button>
       </div>
 
       {activeTab === "dashboard" && (
@@ -285,6 +288,8 @@ function App() {
           collections={collections}
         />
       )}
+
+      {activeTab === "sms" && <window.SmsHistoryTab />}
 
       {selectedProduct && (
         <window.ProductConfigModal

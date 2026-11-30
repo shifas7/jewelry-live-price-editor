@@ -16,6 +16,7 @@ export function createMongoStorage(config, { collectionPrefix = 'bhima' } = {}) 
       await receipts.createIndex({ shop: 1, delivery_id: 1 }, { unique: true, name: 'delivery_unique' });
       await messages.createIndex({ status: 1, available_at: 1, _id: 1 }, { name: 'pending_ready' });
       await messages.createIndex({ status: 1, started_at: 1 }, { name: 'processing_lease' });
+      await messages.createIndex({ created_at: -1, _id: -1 }, { name: 'history_created' });
     },
     async close() { await client.close(); },
   };
@@ -76,11 +77,12 @@ export class MongoMessageRepository {
     return result ? { ...result, id: result._id } : null;
   }
 
-  async finish(id, { status, errorCode = null, retryAfterSeconds = 0, recipientLast4 = null, providerIds = [] }) {
+  async finish(id, { status, errorCode = null, retryAfterSeconds = 0, recipientLast4 = null, providerIds = [], details = {} }) {
     const result = await this.messages.updateOne({ _id: id, status: 'processing' }, { $set: {
       status, error_code: errorCode, available_at: new Date(Date.now() + retryAfterSeconds * 1000),
       recipient_last4: recipientLast4, provider_ids: providerIds, completed_at: status === 'pending' ? null : new Date(),
-    } });
+      ...Object.fromEntries(Object.entries(details).map(([key, value]) => [`details.${key}`, value])),
+    }, $push: { history: { $each: [{ at: new Date(), status, error_code: errorCode }], $slice: -20 } } });
     if (result.matchedCount !== 1) throw new Error('Message lease no longer owned');
   }
 }

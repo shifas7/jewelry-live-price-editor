@@ -6,6 +6,16 @@ Telinfy SMS order confirmations and shipment tracking. The messaging service can
 
 The root Price Manager application can host the webhook and worker in one process. The feature is opt-in: `MESSAGING_EMBEDDED_ENABLED` defaults to false. A disabled or misconfigured integration does not prevent the pricing service from starting. Root `npm ci` installs the local messaging package and its dependencies.
 
+### SMS History tab
+
+The Price Manager has a read-only SMS History tab for the MongoDB embedded service. It must be opened inside Shopify Admin: the history API validates a short-lived Shopify App Bridge ID token using `SHOPIFY_API_KEY`, the same Shopify app's `SHOPIFY_WEBHOOK_SECRET` (or `SHOPIFY_API_SECRET` if no override exists), and the configured shop domain. Never use a store-level notification webhook secret for this purpose. Missing or invalid credentials fail closed. An App Bridge ID token confirms an authenticated user of the installed app; it does not add staff-role checks beyond Shopify's app access.
+
+`GET /messaging/api/history` requires a `Bearer` ID token. Optional `from` and `to` are inclusive India-local dates (`YYYY-MM-DD`); `kind`, `status`, `search`, and one-based `page` filter the results. Summary counts use the date range, while the table also applies the other filters. `GET /messaging/app-config` provides only the public Shopify app client ID. The endpoint returns 503 when embedded MongoDB history is unavailable, and the PostgreSQL backend does not implement history.
+
+New jobs retain recipient, rendered message, template ID, sender, and a bounded attempt-result history in MongoDB. Existing jobs may lack these fields. Store staff can view full numbers and messages, so secure database access and establish a retention policy before production use. Accepted means provider acceptance, not handset delivery. Telinfy's saved contract contains no verified delivery-report correlation or callback; use the provider Reports page until a suitable API and stable identifier are verified. No historical detail is invented and no SMS is resent by the page.
+
+Migration adds a history index but is not required to read the history. Run `npm run messaging:migrate` with the intended MongoDB environment if the index has not yet been created; assess performance before using the M0 staging database for production.
+
 Use the dedicated `bhima_messaging_staging` MongoDB database on the merchant's Atlas Free cluster, not an existing application database. Keep the Atlas connection string in the ignored `messaging/.env` as `MONGODB_URI` for local testing. For DigitalOcean, provide it as an encrypted runtime environment variable instead. Atlas Free has storage, throughput and availability limits; monitor its current plan and usage before any production use.
 
 To use the combined app, set the following in the process environment (DigitalOcean variables, or the root ignored `.env` for local work). Never commit real secrets:
