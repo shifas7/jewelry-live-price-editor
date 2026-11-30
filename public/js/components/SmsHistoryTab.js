@@ -1,51 +1,269 @@
+const smsStatusLabels = {
+  accepted: 'Accepted by Telinfy',
+  failed: 'Failed',
+  skipped: 'Skipped',
+  pending: 'Pending',
+  processing: 'Processing',
+  uncertain: 'Uncertain',
+  dry_run: 'Dry run',
+};
+
+const smsEmptyFilters = { from: '', to: '', kind: '', status: '', search: '' };
+const smsDate = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric',
+});
+const smsTime = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: true,
+});
+const smsNumber = new Intl.NumberFormat('en-IN');
+
+function smsTimestamp(value) {
+  return value ? `${smsDate.format(new Date(value))} · ${smsTime.format(new Date(value))}` : 'Unavailable';
+}
+
+function smsRecipient(message) {
+  return message.recipient || (message.recipientLast4 && `•••• ${message.recipientLast4}`);
+}
+
+function SmsStatus({ status }) {
+  return <span className="sms-status" data-status={status}>{smsStatusLabels[status] || status}</span>;
+}
+
+function SmsMessageDetails({ message, onClose }) {
+  const dialog = React.useRef(null);
+  React.useEffect(() => {
+    const element = dialog.current;
+    element.showModal();
+    return () => { if (element.open) element.close(); };
+  }, []);
+
+  const fields = [
+    ['Recipient', smsRecipient(message)],
+    ['Template', message.templateName],
+    ['Template ID', message.templateId],
+    ['Sender', message.sender],
+    ['Created', smsTimestamp(message.createdAt)],
+    ['Completed', message.completedAt && smsTimestamp(message.completedAt)],
+    ['Attempts', smsNumber.format(message.attempts)],
+    ['Delivery', 'Unverified'],
+  ];
+  if (message.kind === 'tracking') {
+    fields.push(['Courier', message.carrier], ['Tracking number', message.trackingNumber]);
+  }
+
+  return <dialog
+    ref={dialog}
+    className="sms-drawer"
+    aria-labelledby="sms-detail-title"
+    onClose={onClose}
+    onClick={event => { if (event.target === event.currentTarget) dialog.current.close(); }}
+  >
+    <div className="sms-drawer-inner">
+      <header className="sms-drawer-header">
+        <div>
+          <h3 id="sms-detail-title">Message details</h3>
+          <p>{message.orderName || message.orderId || 'Order unavailable'}</p>
+        </div>
+        <button type="button" className="sms-button sms-close" aria-label="Close message details" autoFocus onClick={() => dialog.current.close()}>×</button>
+      </header>
+      <div className="sms-drawer-body">
+        <SmsStatus status={message.status} />
+        {message.errorCode && <div className="sms-issue">
+          <span>Recorded reason</span>
+          <code>{message.errorCode}</code>
+        </div>}
+        <dl className="sms-detail-fields">
+          {fields.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value || 'Unavailable'}</dd></div>)}
+        </dl>
+        <section>
+          <h4>SMS text</h4>
+          <p className="sms-message-copy">{message.message || 'Message text unavailable.'}</p>
+        </section>
+        <section>
+          <h4>Processing history</h4>
+          {message.history.length ? <ol className="sms-timeline">
+            {message.history.slice().reverse().map((entry, index) => <li key={index}>
+              <time dateTime={entry.at}>{smsTimestamp(entry.at)}</time>
+              <SmsStatus status={entry.status} />
+              {entry.error_code && <code>{entry.error_code}</code>}
+            </li>)}
+          </ol> : <p className="sms-muted">No processing history was recorded for this message.</p>}
+        </section>
+      </div>
+    </div>
+  </dialog>;
+}
+
 function SmsHistoryTab() {
   const [data, setData] = React.useState(null);
   const [error, setError] = React.useState('');
-  const [loading, setLoading] = React.useState(false);
-  const [filters, setFilters] = React.useState({ from: '', to: '', kind: '', status: '', search: '' });
-  const [applied, setApplied] = React.useState(filters);
+  const [loading, setLoading] = React.useState(true);
+  const [filters, setFilters] = React.useState(smsEmptyFilters);
+  const [applied, setApplied] = React.useState(smsEmptyFilters);
   const [page, setPage] = React.useState(1);
   const [selected, setSelected] = React.useState(null);
+
   React.useEffect(() => {
-    let cancelled = false;
+    const request = new AbortController();
     async function load() {
-      setLoading(true); setError('');
+      setLoading(true);
+      setError('');
       try {
         if (window.top === window.self) throw new Error('Open Jewelry Price Manager from Shopify Admin to view SMS history.');
         if (!window.shopify?.idToken) throw new Error('Shopify staff authentication did not initialize. Reopen this app from Shopify Admin.');
         const token = await window.shopify.idToken();
         const params = new URLSearchParams({ ...applied, page: String(page) });
-        const response = await fetch(`/messaging/api/history?${params}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+        const response = await fetch(`/messaging/api/history?${params}`, {
+          headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal: request.signal,
+        });
         if (response.status === 401) throw new Error('Your Shopify session could not be verified. Reopen the app in Shopify Admin.');
         if (!response.ok) throw new Error('SMS history is temporarily unavailable.');
-        const result = await response.json(); if (!cancelled) setData(result);
-      } catch (e) { if (!cancelled) { setData(null); setError(e.message || 'Could not load SMS history.'); } }
-      finally { if (!cancelled) setLoading(false); }
+        const result = await response.json();
+        if (!request.signal.aborted) setData(result);
+      } catch (error) {
+        if (!request.signal.aborted) {
+          setData(null);
+          setError(error.message || 'Could not load SMS history.');
+        }
+      } finally {
+        if (!request.signal.aborted) setLoading(false);
+      }
     }
-    load(); return () => { cancelled = true; };
+    load();
+    return () => request.abort();
   }, [applied, page]);
-  const label = s => ({ accepted: 'Accepted by Telinfy', processing: 'Processing', pending: 'Pending', failed: 'Failed', uncertain: 'Uncertain', dry_run: 'Dry run', skipped: 'Skipped' }[s] || s);
-  const date = value => value ? new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'Unavailable';
-  const field = (name, value) => <p><strong>{name}:</strong> {value || 'Unavailable'}</p>;
-  return <div className="sms-history">
-    <div className="sms-heading"><div><h2>SMS History</h2><p>Messages sent by this service. Times are shown in India time.</p></div><a href="https://hub.telinfy.com/" target="_blank" rel="noreferrer">Open Telinfy Reports ↗</a></div>
-    <p>Accepted means Telinfy accepted the request; delivery has not been verified. Older messages may have missing details.</p>
-    <form className="sms-filters" onSubmit={e => { e.preventDefault(); setPage(1); setSelected(null); setApplied({ ...filters }); }}>
-      <label>From <input type="date" value={filters.from} onChange={e => setFilters({ ...filters, from: e.target.value })}/></label>
-      <label>To <input type="date" value={filters.to} onChange={e => setFilters({ ...filters, to: e.target.value })}/></label>
-      <label>Type <select value={filters.kind} onChange={e => setFilters({ ...filters, kind: e.target.value })}><option value="">All</option><option value="order_confirmation">Order confirmation</option><option value="tracking">Tracking</option></select></label>
-      <label>Status <select value={filters.status} onChange={e => setFilters({ ...filters, status: e.target.value })}><option value="">All</option>{['pending','processing','accepted','failed','uncertain','skipped','dry_run'].map(s => <option key={s} value={s}>{label(s)}</option>)}</select></label>
-      <label>Search <input placeholder="Order, phone or template ID" value={filters.search} maxLength="80" onChange={e => setFilters({ ...filters, search: e.target.value })}/></label>
-      <button type="submit">Apply filters</button>
-    </form>
-    {error && <p role="alert" className="sms-error">{error}</p>}
-    {loading && <p>Loading SMS history…</p>}
-    {data && <><div className="sms-counts"><div><strong>{Object.values(data.counts).reduce((a,b) => a + b, 0)}</strong><span>Total in date range</span></div>{Object.entries(data.counts).map(([s,n]) => <div key={s}><strong>{n}</strong><span>{label(s)}</span></div>)}<div><strong>—</strong><span>Delivered: unknown</span></div></div>
-      <p>{data.total} matching messages</p><div className="sms-table-wrap"><table className="sms-table"><thead><tr><th>Date</th><th>Order</th><th>Phone</th><th>Template</th><th>Status</th><th>Details</th></tr></thead><tbody>{data.messages.map(m => <tr key={m.id}><td>{date(m.createdAt)}</td><td>{m.orderName || 'Unavailable'}</td><td>{m.recipient || (m.recipientLast4 ? `•••• ${m.recipientLast4}` : 'Unavailable')}</td><td>{m.templateName}</td><td>{label(m.status)}</td><td><button onClick={() => setSelected(m)}>View</button></td></tr>)}</tbody></table></div>
-      {data.messages.length === 0 && <p>No messages found for these filters.</p>}
-      <div className="sms-pagination"><button disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button><span>Page {page}</span><button disabled={page * data.pageSize >= data.total} onClick={() => setPage(page + 1)}>Next</button></div>
-      {selected && <section className="sms-details"><h3>Message details</h3><button onClick={() => setSelected(null)}>Close</button>{field('Order', selected.orderName || selected.orderId)}{field('Phone', selected.recipient || (selected.recipientLast4 && `•••• ${selected.recipientLast4}`))}{field('Template', selected.templateName)}{field('Template ID', selected.templateId)}{field('Sender', selected.sender)}{field('Message', selected.message)}{field('Status', label(selected.status))}{field('Delivery', 'Unknown — check Telinfy Reports')}{field('Error', selected.errorCode)}{field('Attempts', String(selected.attempts))}{field('Created', date(selected.createdAt))}{field('Completed', selected.completedAt && date(selected.completedAt))}{selected.kind === 'tracking' && <>{field('Courier', selected.carrier)}{field('Tracking number', selected.trackingNumber)}</>}<h4>Processing history</h4>{selected.history.length ? <ul>{selected.history.map((h,i) => <li key={i}>{date(h.at)} — {label(h.status)} {h.error_code ? `(${h.error_code})` : ''}</li>)}</ul> : <p>No detailed history was recorded for this message.</p>}</section>}
-    </>}
-  </div>;
+
+  function applyFilters(values) {
+    setFilters(values);
+    setSelected(null);
+    setPage(1);
+    setApplied({ ...values });
+  }
+
+  const filterChanged = key => event => setFilters({ ...filters, [key]: event.target.value });
+  const hasFilters = Object.values(filters).some(Boolean) || Object.values(applied).some(Boolean);
+  const counts = data?.counts || {};
+  const metrics = [
+    ['total', 'Total messages', Object.values(counts).reduce((sum, count) => sum + count, 0)],
+    ['accepted', 'Accepted by Telinfy', counts.accepted],
+    ['failed', 'Failed', counts.failed],
+    ['skipped', 'Skipped', counts.skipped],
+  ];
+  const first = data ? (data.page - 1) * data.pageSize + 1 : 0;
+  const last = data ? first + data.messages.length - 1 : 0;
+
+  return <section className="sms-history" aria-labelledby="sms-history-title">
+    <header className="sms-heading">
+      <div>
+        <h2 id="sms-history-title">SMS History</h2>
+        <p>Review order confirmations and shipment tracking messages.</p>
+      </div>
+      <a className="sms-button" href="https://hub.telinfy.com/" target="_blank" rel="noreferrer">
+        Telinfy Reports <span aria-hidden="true">↗</span>
+      </a>
+    </header>
+
+    {data && <section className="sms-overview" aria-label="Message summary for the selected date range">
+      <div className="sms-counts">
+        {metrics.map(([key, title, value]) => <div className="sms-metric" data-status={key} key={key}>
+          <span>{title}</span>
+          <strong>{smsNumber.format(value ?? 0)}</strong>
+        </div>)}
+      </div>
+      <div className="sms-overview-footer">
+        <ul className="sms-secondary-counts">
+          {['pending', 'processing', 'uncertain', 'dry_run'].map(status => <li key={status}>
+            <SmsStatus status={status} /><strong>{smsNumber.format(counts[status] ?? 0)}</strong>
+          </li>)}
+        </ul>
+        <p>{applied.from || applied.to ? 'Counts for the selected dates' : 'Counts across all dates'}</p>
+      </div>
+    </section>}
+
+    <section className="sms-panel" aria-labelledby="sms-log-title">
+      <div className="sms-panel-heading">
+        <h3 id="sms-log-title">Message log</h3>
+        <span className="sms-muted">India Standard Time</span>
+      </div>
+      <form className="sms-filters" onSubmit={event => {
+        event.preventDefault();
+        applyFilters({ ...filters, search: filters.search.trim() });
+      }}>
+        <label className="sms-search">Search
+          <input type="search" value={filters.search} onChange={filterChanged('search')} placeholder="Order, phone or template ID" maxLength="80" />
+        </label>
+        <label>From <input type="date" value={filters.from} onChange={filterChanged('from')} max={filters.to || undefined} /></label>
+        <label>To <input type="date" value={filters.to} onChange={filterChanged('to')} min={filters.from || undefined} /></label>
+        <label>Type
+          <select value={filters.kind} onChange={filterChanged('kind')}>
+            <option value="">All types</option>
+            <option value="order_confirmation">Order confirmation</option>
+            <option value="tracking">Tracking</option>
+          </select>
+        </label>
+        <label>Status
+          <select value={filters.status} onChange={filterChanged('status')}>
+            <option value="">All statuses</option>
+            {Object.entries(smsStatusLabels).map(([status, label]) => <option key={status} value={status}>{label}</option>)}
+          </select>
+        </label>
+        <div className="sms-filter-actions">
+          <button className="sms-button sms-primary" type="submit">Apply filters</button>
+          {hasFilters && <button className="sms-button sms-quiet" type="button" onClick={() => applyFilters(smsEmptyFilters)}>Reset</button>}
+        </div>
+      </form>
+
+      <div aria-busy={loading}>
+        {loading && <p className="sms-feedback" role="status">Loading SMS history…</p>}
+        {error && <p className="sms-feedback sms-error" role="alert">{error}</p>}
+        {!loading && data && (data.messages.length ?
+          <div className="sms-table-wrap">
+            <table className="sms-table" role="table" aria-label="SMS messages">
+              <thead role="rowgroup"><tr role="row">
+                <th scope="col" role="columnheader">Date &amp; time</th>
+                <th scope="col" role="columnheader">Order &amp; recipient</th>
+                <th scope="col" role="columnheader">Template</th>
+                <th scope="col" role="columnheader">Status</th>
+                <th scope="col" role="columnheader">Details</th>
+              </tr></thead>
+              <tbody role="rowgroup">{data.messages.map(message => <tr role="row" key={message.id}>
+                <td role="cell" className="sms-date-cell">
+                  <strong>{message.createdAt ? smsDate.format(new Date(message.createdAt)) : 'Unavailable'}</strong>
+                  {message.createdAt && <span className="sms-cell-secondary">{smsTime.format(new Date(message.createdAt))}</span>}
+                </td>
+                <td role="cell"><strong>{message.orderName || 'Order unavailable'}</strong>
+                  <span className="sms-cell-secondary">{smsRecipient(message) || 'Recipient unavailable'}</span>
+                </td>
+                <td role="cell"><span>{message.templateName}</span>
+                  {message.templateId && <span className="sms-cell-secondary sms-template-id">{message.templateId}</span>}
+                </td>
+                <td role="cell"><SmsStatus status={message.status} />
+                  {message.errorCode && <code className="sms-cell-secondary sms-error-code">{message.errorCode}</code>}
+                </td>
+                <td role="cell"><button className="sms-button sms-view" type="button" onClick={() => setSelected(message)}
+                  aria-label={`View ${message.templateName.toLowerCase()} details${message.orderName ? ` for ${message.orderName}` : ''}`}
+                >View <span aria-hidden="true">›</span></button></td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+        : <div className="sms-feedback sms-empty" role="status">
+          <strong>No messages found</strong>
+          <p>{Object.values(applied).some(Boolean) ? 'Try a different date range, status or search.' : 'Messages will appear here as the service processes them.'}</p>
+        </div>)}
+      </div>
+      {data && (data.messages.length > 0 || data.page > 1) && <div className="sms-pagination">
+        <p className="sms-muted">{data.messages.length > 0
+          ? `${smsNumber.format(first)}–${smsNumber.format(last)} of ${smsNumber.format(data.total)} messages`
+          : `${smsNumber.format(data.total)} matching messages`}</p>
+        <nav aria-label="Message pages">
+          <button className="sms-button" type="button" disabled={loading || data.page <= 1} onClick={() => setPage(data.page - 1)}>Previous</button>
+          <button className="sms-button" type="button" disabled={loading || last >= data.total} onClick={() => setPage(data.page + 1)}>Next</button>
+        </nav>
+      </div>}
+    </section>
+    <p className="sms-footnote">Accepted messages have been received by Telinfy. Check Telinfy Reports for delivery. Older messages may have missing details.</p>
+    {selected && <SmsMessageDetails message={selected} onClose={() => setSelected(null)} />}
+  </section>;
 }
+
 window.SmsHistoryTab = SmsHistoryTab;
